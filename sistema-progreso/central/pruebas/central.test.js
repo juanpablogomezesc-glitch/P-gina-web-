@@ -28,6 +28,7 @@ const hoja = (nombre, filas, { maxFilas, oculta = false } = {}) => ({
 });
 const HOY = '2026-10-14';
 const ID_FINANZAS = /FINANZAS_ID = '([^']+)'/.exec(CODIGO)[1];
+const ID_JP = /PLANILLA_JP_ID = '([^']+)'/.exec(CODIGO)[1];
 const ID_CATALOGO = /CATALOGO_ID = '([^']+)'/.exec(CODIGO)[1];
 const planilla = hojas => ({ getSheets: () => hojas });
 const fila = (nombre, ser, rep, ...kg) => ['', '', '', nombre, '', '', ser, rep, ...kg];
@@ -68,12 +69,12 @@ function entorno({ alumnos = [], planillas = {}, enlaces = {}, drive = null, tit
     MimeType: { GOOGLE_SHEETS: 'sheet' },
     SpreadsheetApp: {
       getActiveSpreadsheet: () => ss,
-      openById: id => { if (id !== ID_CATALOGO && id !== ID_FINANZAS) lecturas.n++; if (!planillas[id]) throw new Error('sin acceso'); return planillas[id]; },
+      openById: id => { if (id !== ID_CATALOGO && id !== ID_FINANZAS && id !== ID_JP) lecturas.n++; if (!planillas[id]) throw new Error('sin acceso'); return planillas[id]; },
     },
     CacheService: { getScriptCache: () => ({ get: k => (celdasCache.has(k) && !(vence.get(k) <= reloj.t) ? celdasCache.get(k) : null), put: (k, v, seg) => { celdasCache.set(k, v); vence.set(k, reloj.t + seg * 1000); } }) },
     ContentService: { MimeType: { JSON: 'json' }, createTextOutput: t => ({ texto: t, setMimeType() { return this; } }) },
   });
-  vm.runInContext(CODIGO + '\n;this.__api = { esHojaAsistencia_, leerSemana_, leerDiasTildados_, esFormatoNuevo_, leerReps_, fechasMarcadas_, objetivosMensuales_, leerPlanilla_, grupoDeCategoria_, armarCatalogo_, nombreDeTitulo_, nombreDePila_, armarMensajes, clasificarPlanillas_, previsualizarAlumnos, cargarAlumnosDeCarpeta, leerCatalogo_, fechaDePago_, sumarPagos_, membresiaDe_, controlarPagos, claveAlumno_, pagoDe_, revisarNombres, actualizarNombres, distancia_, nombresParecidos_, empaquetar_, desempaquetar_, doGet, idDePlanilla_, generarClaves, medirTiempos };', ctx);
+  vm.runInContext(CODIGO + '\n;this.__api = { esHojaAsistencia_, leerSemana_, leerDiasTildados_, esFormatoNuevo_, leerReps_, fechasMarcadas_, objetivosMensuales_, leerPlanilla_, grupoDeCategoria_, armarCatalogo_, nombreDeTitulo_, nombreDePila_, armarMensajes, clasificarPlanillas_, previsualizarAlumnos, cargarAlumnosDeCarpeta, leerCatalogo_, fechaDePago_, sumarPagos_, membresiaDe_, controlarPagos, claveAlumno_, pagoDe_, revisarNombres, actualizarNombres, distancia_, nombresParecidos_, empaquetar_, desempaquetar_, doGet, idDePlanilla_, generarClaves, medirTiempos, ejerciciosDeSemana_, semanasConRutina_, estadoRutina_, analizarRutinas_, controlarRutinas };', ctx);
   const get = parametros => JSON.parse(ctx.__api.doGet({ parameter: parametros }).texto);
   return { api: ctx.__api, get, lecturas, reloj, cache: celdasCache, filas: filasAlumnos, avisos, lecturasAlumnos };
 }
@@ -888,3 +889,70 @@ test('revisarNombres muestra cuáles difieren del título de su planilla y actua
   assert.equal(api.actualizarNombres(), 2);
   assert.deepEqual([filas[1][0], filas[2][0], filas[3][0], filas[4][0]], ['Melina Mercado', 'Xavier Ortiz', 'Eliel "Toto" Garnero', 'Ana Gómez']);
 });
+
+// ---- cambio de rutinas ----
+const EJ_A = ['Hip Trust C/B', 'Press Arnold C/M', 'Isquios C/M', 'Peso Muerto C/B', 'Pull Over', 'Sentadilla Lateral', 'Gluteos En Polea', 'Biceps C/M'];
+const EJ_B = ['Sentadilla C/B', 'Remo Invertido', 'Sentadilla Bulgara', 'Squat Sumo', 'Press plano', 'Zercher', 'Copa Talones', 'Triceps Polea'];
+const semanaRutina = (n, ejercicios) => semana(n, ejercicios.map(e => fila(e, 3, 10)));
+const rutinasDe = (...semanas) => planilla(semanas);
+
+test('ejerciciosDeSemana_ toma la columna de ejercicios y deja afuera los títulos de día, vacíos y repetidos', () => {
+  const { api } = entorno();
+  const ej = api.ejerciciosDeSemana_([['Ejercicios '], ['DÍA 1 '], [''], ['Hip Trust C/B'], ['Hip Trust C/B '], ['Sentadilla Búlgara'], ['DÍA 2']]);
+  assert.deepEqual(Array.from(ej).sort(), ['hip trust c/b', 'sentadilla bulgara']);
+});
+
+test('cuenta las semanas seguidas con la misma rutina y corta donde cambian los ejercicios', () => {
+  const { api } = entorno();
+  const S = (n, lista) => ({ n, ejercicios: new Set(lista.map(x => x.toLowerCase())) });
+  const r = api.semanasConRutina_([S(40, EJ_A), S(39, EJ_A), S(38, EJ_A), S(37, EJ_A), S(36, EJ_B), S(35, EJ_B)]);
+  assert.deepEqual(JSON.parse(JSON.stringify(r)), { cantidad: 4, desde: 37, ultima: 40 });
+  const cambioChico = api.semanasConRutina_([S(3, EJ_A), S(2, [...EJ_A.slice(0, 6), 'Otro 1', 'Otro 2']), S(1, EJ_A)]);
+  assert.equal(cambioChico.cantidad, 3, 'cambiar 2 de 8 ejercicios sigue siendo la misma rutina');
+  assert.equal(api.semanasConRutina_([S(3, EJ_B), S(2, EJ_A)]).cantidad, 1);
+  assert.equal(api.semanasConRutina_([S(5, []), S(4, EJ_A), S(3, EJ_A)]).ultima, 4, 'una pestaña vacía no cuenta');
+  assert.equal(api.semanasConRutina_([S(5, [])]), null);
+});
+
+test('el estado cambia en la quinta semana: la semana nueva que acabás de crear ya cuenta', () => {
+  const { api } = entorno();
+  assert.deepEqual([1, 3, 4, 5, 7].map(api.estadoRutina_), ['EN CURSO', 'EN CURSO', 'ÚLTIMA SEMANA', 'CAMBIAR AHORA', 'CAMBIAR AHORA']);
+});
+
+test('controlarRutinas arma la hoja con los alumnos que hay que cambiar primero', () => {
+  const idN = n => `idRutina${String(n).padStart(24, '0')}`;
+  const alum = [['Ana Uno', '', idN(1), 'k1', ''], ['Beto Dos', '', idN(2), 'k2', ''], ['Cora Tres', '', idN(3), 'k3', ''], ['Dani Sin', '', idN(4), 'k4', '']];
+  const hojasJP = {};
+  const jp = { getSheetByName: n => hojasJP[n] || null, insertSheet: n => (hojasJP[n] = fakeHojaSalida()) };
+  const { api } = entorno({
+    alumnos: alum,
+    planillas: {
+      [idN(1)]: rutinasDe(...[1, 2, 3, 4, 5].map(n => semanaRutina(n, EJ_A))),                                             // 5 semanas iguales
+      [idN(2)]: rutinasDe(...[1, 2, 3].map(n => semanaRutina(n, EJ_B)), semanaRutina(4, EJ_A)),                          // cambió la rutina hace 1 semana
+      [idN(3)]: rutinasDe(...[1, 2, 3, 4].map(n => semanaRutina(n, EJ_A))),                                              // 4 semanas
+      [idN(4)]: rutinasDe(semana(1, [])),                                                                                // sin ejercicios
+      [ID_JP]: jp,
+    },
+  });
+  const texto = api.controlarRutinas();
+  assert.match(texto, /Cambiar ahora: 1 · Última semana: 1 · En curso: 1/);
+  const filas = hojasJP['Cambio de rutinas'].valores;
+  assert.deepEqual(filas.slice(0, 4).map(f => [f[0], f[1], f[2]]), [['Alumno', 'Estado', 'Semanas con esta rutina'], ['Ana Uno', 'CAMBIAR AHORA', 5], ['Cora Tres', 'ÚLTIMA SEMANA', 4], ['Beto Dos', 'EN CURSO', 1]]);
+  assert.match(filas[1][5], /^=HYPERLINK\("https:\/\/docs\.google\.com\/spreadsheets\/d\/idRutina0+1\/edit","Abrir"\)$/);
+  assert.equal(filas[4][1], 'SIN EJERCICIOS');
+});
+
+test('si una planilla no se puede leer, el alumno figura igual y el resto sigue', () => {
+  const idN = n => `idRutina${String(n).padStart(24, '0')}`;
+  const { api } = entorno({ alumnos: [['Ana Uno', '', idN(1), 'k1', ''], ['Beto Dos', '', idN(2), 'k2', '']], planillas: { [idN(2)]: rutinasDe(...[1, 2, 3].map(n => semanaRutina(n, EJ_A))) } });
+  const { filas } = api.analizarRutinas_();
+  assert.deepEqual(Array.from(filas, f => [f.nombre, f.estado]).sort(), [['Ana Uno', 'NO SE PUDO LEER'], ['Beto Dos', 'EN CURSO']]);
+});
+
+function fakeHojaSalida() {
+  const h = { valores: [], clear() { h.valores = []; }, setFrozenRows() {}, getRange: (f, c, nf, nc) => ({
+    setValues(v) { v.forEach((fila, i) => { h.valores[f - 1 + i] = fila.slice(); }); return this; },
+    setBackgrounds() { return this; }, setFontWeight() { return this; }, setBackground() { return this; },
+  }) };
+  return h;
+}

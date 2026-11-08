@@ -46,3 +46,13 @@ Borrá la clave de esa fila (y ejecutá **generarClaves** si querés uno nuevo).
 
 ## Si cambiás el código más adelante
 Pegá la versión nueva, guardá y hacé **Implementar > Administrar implementaciones > editar (lápiz) > Versión: Nueva versión**. La URL no cambia.
+
+## Cambio de rutinas (cada 4 semanas)
+
+Los domingos, **después de crear la semana nueva** en las planillas, ejecutá `controlarRutinas`. Arma la hoja **"Cambio de rutinas"** en tu planilla "Juan Pablo Gomez":
+
+- **CAMBIAR AHORA** (rojo): lleva más de 4 semanas con la misma rutina. La semana que acabás de crear es la 5.ª: cambiale los ejercicios.
+- **ÚLTIMA SEMANA** (amarillo): esta es su 4.ª semana; el domingo que viene toca cambiar.
+- **EN CURSO**: todavía no.
+
+Cada fila trae el link para abrir su planilla. "La misma rutina" se decide comparando los nombres de los ejercicios de cada semana con los de la anterior: si comparten al menos el 60 %, sigue siendo la misma (`RUTINA_PARECIDA`). Cambiar un par de ejercicios no corta la cuenta; cambiar la mayoría, sí. Los ajustes (`RUTINA_SEMANAS`, `RUTINA_PARECIDA`, `PLANILLA_JP_ID`) están arriba en OPCIONES.

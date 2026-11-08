@@ -35,6 +35,10 @@ const FINANZAS_ID = '1wQKjfoI9KglNirjvoeCuVIzbYB01d5u4RSoBthHcGFM';
 const CARPETAS_NO_ABONAN = ['Alumnos becados', 'Alumnos que no abonan']; // nombres válidos de esa subcarpeta (da igual mayúsculas y tildes)
 const DIAS_MEMBRESIA = 30;
 const SEGUNDOS_PAGOS = 300;          // los pagos y la lista de quienes no abonan se releen cada 5 minutos
+const PLANILLA_JP_ID = '1u6rp_PwKUNYy-yCtVPYxuPjYEC6gEmhYucfauLoBwAE'; // tu planilla "Juan Pablo Gomez": ahí se arma la hoja "Cambio de rutinas"
+const RUTINA_SEMANAS = 4;            // cada cuántas semanas cambiás la rutina
+const SEMANAS_RUTINA_LEIDAS = 8;     // cuántas pestañas "Semana N" (las más nuevas) se miran por alumno
+const RUTINA_PARECIDA = 0.6;         // dos semanas son "la misma rutina" si comparten al menos este porcentaje de ejercicios (0 a 1)
 const LINK_PARA_MEDIR = '';          // solo para medirTiempos: el link de la planilla que querés medir
 // ======================
 
@@ -693,6 +697,99 @@ function controlarPagos(hoyTexto) {
   ];
   Logger.log(lineas.join('\n'));
   return lineas;
+}
+
+// ---------- Cambio de rutinas ----------
+
+const HOJA_RUTINAS = 'Cambio de rutinas';
+
+/** Los ejercicios de una pestaña "Semana N" (columna D, sin los títulos "DÍA n"), sin tildes ni repetidos. */
+function ejerciciosDeSemana_(valores) {
+  const nombres = new Set();
+  valores.forEach((fila, i) => {
+    const t = String(fila[0] == null ? '' : fila[0]).trim();
+    if (!t || (i === 0 && /ejercicio/i.test(t)) || /^d[ií]a\s*\d/i.test(t)) return;
+    nombres.add(claveNombre_(t));
+  });
+  return nombres;
+}
+
+/** Qué parte de los ejercicios comparten dos semanas (0 a 1): los que están en las dos, sobre los que hay en total. */
+function parecidoRutina_(a, b) {
+  let comunes = 0;
+  a.forEach(x => { if (b.has(x)) comunes++; });
+  const total = a.size + b.size - comunes;
+  return total ? comunes / total : 0;
+}
+
+/**
+ * Cuántas semanas seguidas lleva el alumno con la misma rutina, contando desde la semana más nueva.
+ * `semanas` va de la más nueva a la más vieja: [{ n, ejercicios: Set }]. Las pestañas sin ejercicios no cuentan.
+ * Devuelve { cantidad, desde, ultima } o null si no hay ninguna semana con ejercicios.
+ */
+function semanasConRutina_(semanas) {
+  const conEjercicios = semanas.filter(x => x.ejercicios.size);
+  if (!conEjercicios.length) return null;
+  let cantidad = 1;
+  while (cantidad < conEjercicios.length && parecidoRutina_(conEjercicios[cantidad - 1].ejercicios, conEjercicios[cantidad].ejercicios) >= RUTINA_PARECIDA) cantidad++;
+  return { cantidad, desde: conEjercicios[cantidad - 1].n, ultima: conEjercicios[0].n };
+}
+
+/** El estado de una rutina según cuántas semanas lleva. Se mira después de crear la semana nueva (esa semana ya cuenta). */
+function estadoRutina_(cantidad) {
+  if (cantidad > RUTINA_SEMANAS) return 'CAMBIAR AHORA';
+  if (cantidad === RUTINA_SEMANAS) return 'ÚLTIMA SEMANA';
+  return 'EN CURSO';
+}
+
+/** Lee cada planilla de alumno (solo las últimas semanas y solo la columna de ejercicios) → una fila por alumno, lo más urgente primero. */
+function analizarRutinas_() {
+  const hoja = SpreadsheetApp.getActiveSpreadsheet().getSheetByName(HOJA_ALUMNOS);
+  if (!hoja) throw new Error('Primero ejecutá configurar.');
+  const alumnos = leerAlumnos_(hoja).filter(a => a.nombre && a.planilla);
+  const inicio = Date.now(), filas = [], pendientes = [];
+  alumnos.forEach(a => {
+    if (Date.now() - inicio > 270000) { pendientes.push(a.nombre); return; } // Google corta los scripts a los 6 minutos
+    try {
+      const semanas = clasificarHojas_(SpreadsheetApp.openById(a.planilla)).semanas.slice(0, SEMANAS_RUTINA_LEIDAS).map(x => ({
+        n: x.n,
+        ejercicios: ejerciciosDeSemana_(x.hoja.getRange(1, 4, Math.max(1, Math.min(x.hoja.getLastRow(), 100)), 1).getValues()),
+      }));
+      const r = semanasConRutina_(semanas);
+      filas.push(r ? { nombre: a.nombre, planilla: a.planilla, estado: estadoRutina_(r.cantidad), cantidad: r.cantidad, desde: r.desde, ultima: r.ultima } : { nombre: a.nombre, planilla: a.planilla, estado: 'SIN EJERCICIOS', cantidad: 0, desde: '', ultima: '' });
+    } catch (err) {
+      Logger.log(`No se pudo leer la planilla de ${a.nombre}: ${err}`);
+      filas.push({ nombre: a.nombre, planilla: a.planilla, estado: 'NO SE PUDO LEER', cantidad: 0, desde: '', ultima: '' });
+    }
+  });
+  const orden = { 'CAMBIAR AHORA': 0, 'ÚLTIMA SEMANA': 1, 'EN CURSO': 2, 'SIN EJERCICIOS': 3, 'NO SE PUDO LEER': 3 };
+  filas.sort((x, y) => orden[x.estado] - orden[y.estado] || y.cantidad - x.cantidad || x.nombre.localeCompare(y.nombre));
+  return { filas, pendientes };
+}
+
+/**
+ * Ejecutala los domingos, después de crear la semana nueva: arma la hoja "Cambio de rutinas" en tu planilla "Juan Pablo Gomez"
+ * con quién tiene que cambiar la rutina ahora, quién está en su última semana y quién sigue en curso, con el link a cada planilla.
+ */
+function controlarRutinas() {
+  const { filas, pendientes } = analizarRutinas_();
+  const ss = SpreadsheetApp.openById(PLANILLA_JP_ID);
+  const hoja = ss.getSheetByName(HOJA_RUTINAS) || ss.insertSheet(HOJA_RUTINAS);
+  hoja.clear();
+  const encabezado = ['Alumno', 'Estado', 'Semanas con esta rutina', 'Rutina desde la semana', 'Semana más nueva', 'Planilla'];
+  const datos = filas.map(f => [f.nombre, f.estado, f.cantidad || '', f.desde, f.ultima, `=HYPERLINK("https://docs.google.com/spreadsheets/d/${f.planilla}/edit","Abrir")`]);
+  hoja.getRange(1, 1, 1, encabezado.length).setValues([encabezado]).setFontWeight('bold').setBackground('#f3f3f3');
+  if (datos.length) {
+    hoja.getRange(2, 1, datos.length, encabezado.length).setValues(datos);
+    const color = { 'CAMBIAR AHORA': '#f4c7c3', 'ÚLTIMA SEMANA': '#fce8b2', 'EN CURSO': '#ffffff', 'SIN EJERCICIOS': '#eeeeee', 'NO SE PUDO LEER': '#eeeeee' };
+    hoja.getRange(2, 1, datos.length, encabezado.length).setBackgrounds(filas.map(f => encabezado.map(() => color[f.estado])));
+  }
+  hoja.setFrozenRows(1);
+  const cuenta = e => filas.filter(f => f.estado === e).length;
+  const resumen = `Cambiar ahora: ${cuenta('CAMBIAR AHORA')} · Última semana: ${cuenta('ÚLTIMA SEMANA')} · En curso: ${cuenta('EN CURSO')}` + (pendientes.length ? ` · SIN REVISAR por falta de tiempo (volvé a ejecutar): ${pendientes.join(', ')}` : '');
+  Logger.log(resumen);
+  SpreadsheetApp.getActiveSpreadsheet().toast(resumen, 'Rutinas', 15);
+  return resumen;
 }
 
 // ---------- Web app ----------
