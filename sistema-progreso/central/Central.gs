@@ -777,11 +777,13 @@ function controlarRutinas() {
   const hoja = ss.getSheetByName(HOJA_RUTINAS) || ss.insertSheet(HOJA_RUTINAS);
   hoja.clear();
   const encabezado = ['Alumno', 'Estado', 'Semanas con esta rutina', 'Rutina desde la semana', 'Semana más nueva', 'Planilla'];
-  const datos = filas.map(f => [f.nombre, f.estado, f.cantidad || '', f.desde, f.ultima, `=HYPERLINK("https://docs.google.com/spreadsheets/d/${f.planilla}/edit","Abrir")`]);
+  const datos = filas.map(f => [f.nombre, f.estado, f.cantidad || '', f.desde, f.ultima, 'Abrir']);
   hoja.getRange(1, 1, 1, encabezado.length).setValues([encabezado]).setFontWeight('bold').setBackground('#f3f3f3');
   if (datos.length) {
     hoja.getRange(2, 1, datos.length, encabezado.length).setValues(datos);
     const color = { 'CAMBIAR AHORA': '#f4c7c3', 'ÚLTIMA SEMANA': '#fce8b2', 'EN CURSO': '#ffffff', 'SIN EJERCICIOS': '#eeeeee', 'NO SE PUDO LEER': '#eeeeee' };
+    // El link va como texto con enlace (no como fórmula =HYPERLINK): las fórmulas escritas por script dan error según el idioma de la planilla.
+    hoja.getRange(2, encabezado.length, datos.length, 1).setRichTextValues(filas.map(f => [SpreadsheetApp.newRichTextValue().setText('Abrir').setLinkUrl(`https://docs.google.com/spreadsheets/d/${f.planilla}/edit`).build()]));
     hoja.getRange(2, 1, datos.length, encabezado.length).setBackgrounds(filas.map(f => encabezado.map(() => color[f.estado])));
   }
   hoja.setFrozenRows(1);

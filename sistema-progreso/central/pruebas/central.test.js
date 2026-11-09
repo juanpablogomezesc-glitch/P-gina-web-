@@ -68,6 +68,7 @@ function entorno({ alumnos = [], planillas = {}, enlaces = {}, drive = null, tit
     DriveApp: { getFolderById: () => carpetaFalsa(drive || {}), getFileById: id => { if (!(id in titulos)) throw new Error('sin acceso'); return { getName: () => titulos[id] }; } },
     MimeType: { GOOGLE_SHEETS: 'sheet' },
     SpreadsheetApp: {
+      newRichTextValue: () => { const r = {}; return { setText(t) { r.texto = t; return this; }, setLinkUrl(u) { r.enlace = u; return this; }, build: () => r }; },
       getActiveSpreadsheet: () => ss,
       openById: id => { if (id !== ID_CATALOGO && id !== ID_FINANZAS && id !== ID_JP) lecturas.n++; if (!planillas[id]) throw new Error('sin acceso'); return planillas[id]; },
     },
@@ -938,7 +939,8 @@ test('controlarRutinas arma la hoja con los alumnos que hay que cambiar primero'
   assert.match(texto, /Cambiar ahora: 1 · Última semana: 1 · En curso: 1/);
   const filas = hojasJP['Cambio de rutinas'].valores;
   assert.deepEqual(filas.slice(0, 4).map(f => [f[0], f[1], f[2]]), [['Alumno', 'Estado', 'Semanas con esta rutina'], ['Ana Uno', 'CAMBIAR AHORA', 5], ['Cora Tres', 'ÚLTIMA SEMANA', 4], ['Beto Dos', 'EN CURSO', 1]]);
-  assert.match(filas[1][5], /^=HYPERLINK\("https:\/\/docs\.google\.com\/spreadsheets\/d\/idRutina0+1\/edit","Abrir"\)$/);
+  assert.equal(filas[1][5], 'Abrir');
+  assert.match(hojasJP['Cambio de rutinas'].enlaces[0].enlace, /^https:\/\/docs\.google\.com\/spreadsheets\/d\/idRutina0+1\/edit$/, 'el link es un enlace de texto, no una fórmula (las fórmulas fallan según el idioma de la planilla)');
   assert.equal(filas[4][1], 'SIN EJERCICIOS');
 });
 
@@ -952,6 +954,7 @@ test('si una planilla no se puede leer, el alumno figura igual y el resto sigue'
 function fakeHojaSalida() {
   const h = { valores: [], clear() { h.valores = []; }, setFrozenRows() {}, getRange: (f, c, nf, nc) => ({
     setValues(v) { v.forEach((fila, i) => { h.valores[f - 1 + i] = fila.slice(); }); return this; },
+    setRichTextValues(v) { h.enlaces = v.map(f => f[0]); return this; },
     setBackgrounds() { return this; }, setFontWeight() { return this; }, setBackground() { return this; },
   }) };
   return h;
