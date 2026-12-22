@@ -31,7 +31,10 @@
     const dias = [];
     for (let w = 0; w < 6; w++) [1, 2, 3, 4].forEach(d => dias.push({ semana: 97 + w, dia: d, hecho: d <= 2 || (w + d) % 3 === 0 }));
     const vence = new Date(Date.UTC(2026, 9, 14) + 12 * 864e5).toISOString().slice(0, 10); // ejemplo: 12 días de membresía
-    return { series, asistencia, categorias, dias, membresia: { vence } };
+    // Turnos de ejemplo: mañana y en tres días, contados desde el último día entrenado del ejemplo (que hace de "hoy")
+    const enDias = n => new Date(Date.parse([...asistencia].sort().pop() + 'T00:00:00Z') + n * 864e5).toISOString().slice(0, 10);
+    const turnos = [{ fecha: enDias(1), hora: '18:00', lugares: 1, id: 'DEMO0001', token: 'a'.repeat(32) }, { fecha: enDias(3), hora: '08:00', lugares: 2, id: 'DEMO0002', token: 'b'.repeat(32) }];
+    return { series, asistencia, categorias, dias, membresia: { vence }, turnos };
   }
   // Dirección del script central (se completa al publicarlo). Con ?c=CLAVE se muestran los datos reales de esa persona.
   const API_URL = 'https://script.google.com/macros/s/AKfycbxJOD38AnzlNTIYBdZjqZF20HhrCT2H53XL_7IuNtCS2oyCZfjfr1VK7PQX-1YgsEyfDQ/exec';
@@ -291,8 +294,39 @@
     }
   }
 
+  /** Los próximos turnos reservados, con el link para cancelar cada uno. Si no se pudieron leer (null), la tarjeta no aparece. */
+  function pintarTurnos() {
+    const caja = document.getElementById('pr-turnos'), ul = document.getElementById('lista-turnos');
+    ul.innerHTML = '';
+    if (!Array.isArray(datos.turnos)) { caja.hidden = true; return; }
+    const hoy = hoyIso();
+    const ahora = clave ? `${hoy} ${dos(new Date().getHours())}:${dos(new Date().getMinutes())}` : `${hoy} 12:00`;
+    const lista = P.turnosPendientes(datos.turnos, ahora);
+    caja.hidden = false;
+    if (!lista.length) {
+      const li = document.createElement('li'); li.className = 'tur-vacio'; li.textContent = 'No tenés turnos reservados. ';
+      const a = document.createElement('a'); a.href = 'turnos.html'; a.textContent = 'Reservá uno acá';
+      li.appendChild(a); ul.appendChild(li);
+      return;
+    }
+    lista.forEach(t => {
+      const li = document.createElement('li');
+      const dia = P.diaDelTurno(t.fecha, hoy);
+      const txt = document.createElement('div'); txt.className = 'tur-texto';
+      const d = document.createElement('span'); d.className = 'tur-dia' + (dia === 'Hoy' ? ' hoy' : ''); d.textContent = dia;
+      const h = document.createElement('span'); h.className = 'tur-hora'; h.textContent = `${t.hora} hs` + (t.lugares > 1 ? ` · ${t.lugares} lugares` : '');
+      txt.append(d, h);
+      const a = document.createElement('a'); a.className = 'tur-cancelar'; a.textContent = 'Cancelar';
+      a.href = `turnos.html?cancelar=${encodeURIComponent(t.id)}&t=${encodeURIComponent(t.token)}`;
+      a.setAttribute('aria-label', `Cancelar el turno del ${dia} a las ${t.hora}`);
+      li.append(txt, a);
+      ul.appendChild(li);
+    });
+  }
+
   function render() {
     pintarMembresia();
+    pintarTurnos();
     dibujarDias();
     pintarRecords();
     dibujarDiasSemana();
@@ -384,7 +418,7 @@
   function guardar(limpio) { try { localStorage.setItem(llaveGuardado, JSON.stringify(limpio)); } catch (e) {} }
 
   function aplicar(limpio) {
-    datos = { series: limpio.series, asistencia: limpio.asistencia, categorias: limpio.categorias, dias: limpio.dias, membresia: limpio.membresia }; objetivos = limpio.objetivos;
+    datos = { series: limpio.series, asistencia: limpio.asistencia, categorias: limpio.categorias, dias: limpio.dias, membresia: limpio.membresia, turnos: limpio.turnos }; objetivos = limpio.objetivos;
     actualizadoIso = limpio.actualizado || new Date().toISOString();
     nombreAlumno = limpio.nombre || '';
     if (limpio.nombre) document.getElementById('titulo').textContent = 'Hola, ' + limpio.nombre;

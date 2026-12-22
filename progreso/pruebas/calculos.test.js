@@ -121,7 +121,7 @@ test('limpiarRespuesta descarta lo que no tiene la forma esperada y no deja pasa
 
 test('limpiarRespuesta aguanta respuestas vacías o de otro tipo', () => {
   for (const x of [null, undefined, 5, 'hola', [], {}, { series: 'x', asistencia: {}, objetivos: [] }]) {
-    assert.deepEqual(P.limpiarRespuesta(x), { nombre: '', series: [], categorias: {}, asistencia: [], objetivos: {}, dias: [], actualizado: '', rutina: '', rutinaSemana: null, membresia: null });
+    assert.deepEqual(P.limpiarRespuesta(x), { nombre: '', series: [], categorias: {}, asistencia: [], objetivos: {}, dias: [], actualizado: '', rutina: '', rutinaSemana: null, membresia: null, turnos: null });
   }
 });
 
@@ -424,4 +424,29 @@ test('estadoMembresia: sin fecha o con una fecha rara no hay nada que mostrar', 
 test('limpiarRespuesta: la membresía solo se acepta con una fecha de vencimiento válida', () => {
   assert.deepEqual(P.limpiarRespuesta({ membresia: { vence: '2026-11-01', monto: 60000, otro: 'x' } }).membresia, { vence: '2026-11-01' }, 'solo la fecha, nada más');
   for (const m of [null, undefined, {}, { vence: 'x' }, { vence: '2026-02-30' }, { vence: 20261101 }, 'ok', [], { vence: '<b>' }]) assert.equal(P.limpiarRespuesta({ membresia: m }).membresia, null, JSON.stringify(m));
+});
+
+
+test('turnos: solo fecha, hora, lugares, id y token con formato exacto; sin lista, null', () => {
+  const ok = { fecha: '2026-12-22', hora: '18:00', lugares: 2, id: 'AB12CD34', token: 'a'.repeat(32) };
+  assert.deepEqual(P.limpiarRespuesta({ turnos: [{ ...ok, email: 'x@y.com', nombre: 'Ana' }] }).turnos, [ok], 'nada más que lo necesario');
+  assert.equal(P.limpiarRespuesta({}).turnos, null);
+  assert.deepEqual(P.limpiarRespuesta({ turnos: [] }).turnos, []);
+  const malos = [{ ...ok, fecha: '2026-02-30' }, { ...ok, hora: '25:00' }, { ...ok, hora: '8:00' }, { ...ok, lugares: 0 }, { ...ok, id: 'ab12cd34' },
+    { ...ok, id: '"><img>' }, { ...ok, token: 'javascript:alert(1)' }, null, 'x'];
+  assert.deepEqual(P.limpiarRespuesta({ turnos: malos }).turnos, []);
+});
+
+test('día del turno: hoy, mañana o el día con fecha', () => {
+  assert.equal(P.diaDelTurno('2026-12-21', '2026-12-21'), 'Hoy');
+  assert.equal(P.diaDelTurno('2026-12-22', '2026-12-21'), 'Mañana');
+  assert.equal(P.diaDelTurno('2026-12-24', '2026-12-21'), 'Jueves 24 de diciembre');
+  assert.equal(P.diaDelTurno('2027-01-04', '2026-12-21'), 'Lunes 4 de enero');
+  assert.equal(P.diaDelTurno('x', '2026-12-21'), '');
+});
+
+test('turnos pendientes: se ven hasta una hora después de empezar, ordenados', () => {
+  const t = (fecha, hora) => ({ fecha, hora, lugares: 1, id: 'AAAAAAAA', token: 'a'.repeat(32) });
+  const r = P.turnosPendientes([t('2026-12-23', '08:00'), t('2026-12-21', '17:30'), t('2026-12-21', '17:00'), t('2026-12-20', '19:00')], '2026-12-21 18:15');
+  assert.deepEqual(r.map(x => x.fecha + ' ' + x.hora), ['2026-12-21 17:30', '2026-12-23 08:00']);
 });

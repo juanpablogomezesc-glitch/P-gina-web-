@@ -30,6 +30,7 @@ const HOY = '2026-10-14';
 const ID_FINANZAS = /FINANZAS_ID = '([^']+)'/.exec(CODIGO)[1];
 const ID_JP = /PLANILLA_JP_ID = '([^']+)'/.exec(CODIGO)[1];
 const ID_CATALOGO = /CATALOGO_ID = '([^']+)'/.exec(CODIGO)[1];
+const ID_TURNOS = /TURNOS_ID = '([^']+)'/.exec(CODIGO)[1];
 const planilla = hojas => ({ getSheets: () => hojas });
 const fila = (nombre, ser, rep, ...kg) => ['', '', '', nombre, '', '', ser, rep, ...kg];
 const ENCABEZADO_NUEVO = ['', '', '', 'Ejercicios ', 'Obs', '', 'SER', 'REP', 'KG', '', '', 'RIR'];
@@ -70,12 +71,12 @@ function entorno({ alumnos = [], planillas = {}, enlaces = {}, drive = null, tit
     SpreadsheetApp: {
       newRichTextValue: () => { const r = {}; return { setText(t) { r.texto = t; return this; }, setLinkUrl(u) { r.enlace = u; return this; }, build: () => r }; },
       getActiveSpreadsheet: () => ss,
-      openById: id => { if (id !== ID_CATALOGO && id !== ID_FINANZAS && id !== ID_JP) lecturas.n++; if (!planillas[id]) throw new Error('sin acceso'); return planillas[id]; },
+      openById: id => { if (id !== ID_CATALOGO && id !== ID_FINANZAS && id !== ID_JP && id !== ID_TURNOS) lecturas.n++; if (!planillas[id]) throw new Error('sin acceso'); return planillas[id]; },
     },
     CacheService: { getScriptCache: () => ({ get: k => (celdasCache.has(k) && !(vence.get(k) <= reloj.t) ? celdasCache.get(k) : null), put: (k, v, seg) => { celdasCache.set(k, v); vence.set(k, reloj.t + seg * 1000); } }) },
     ContentService: { MimeType: { JSON: 'json' }, createTextOutput: t => ({ texto: t, setMimeType() { return this; } }) },
   });
-  vm.runInContext(CODIGO + '\n;this.__api = { esHojaAsistencia_, leerSemana_, leerDiasTildados_, esFormatoNuevo_, leerReps_, fechasMarcadas_, objetivosMensuales_, leerPlanilla_, grupoDeCategoria_, armarCatalogo_, nombreDeTitulo_, nombreDePila_, armarMensajes, clasificarPlanillas_, previsualizarAlumnos, cargarAlumnosDeCarpeta, leerCatalogo_, fechaDePago_, sumarPagos_, membresiaDe_, controlarPagos, claveAlumno_, pagoDe_, revisarNombres, actualizarNombres, distancia_, nombresParecidos_, empaquetar_, desempaquetar_, doGet, idDePlanilla_, generarClaves, medirTiempos, ejerciciosDeSemana_, semanasConRutina_, estadoRutina_, analizarRutinas_, controlarRutinas };', ctx);
+  vm.runInContext(CODIGO + '\n;this.__api = { esHojaAsistencia_, leerSemana_, leerDiasTildados_, esFormatoNuevo_, leerReps_, fechasMarcadas_, objetivosMensuales_, leerPlanilla_, grupoDeCategoria_, armarCatalogo_, nombreDeTitulo_, nombreDePila_, armarMensajes, clasificarPlanillas_, previsualizarAlumnos, cargarAlumnosDeCarpeta, leerCatalogo_, fechaDePago_, sumarPagos_, membresiaDe_, controlarPagos, claveAlumno_, pagoDe_, revisarNombres, actualizarNombres, distancia_, nombresParecidos_, empaquetar_, desempaquetar_, doGet, reservasPendientes_, turnosDelAlumno_, idDePlanilla_, generarClaves, medirTiempos, ejerciciosDeSemana_, semanasConRutina_, estadoRutina_, analizarRutinas_, controlarRutinas };', ctx);
   const get = parametros => JSON.parse(ctx.__api.doGet({ parameter: parametros }).texto);
   return { api: ctx.__api, get, lecturas, reloj, cache: celdasCache, filas: filasAlumnos, avisos, lecturasAlumnos };
 }
@@ -959,3 +960,50 @@ function fakeHojaSalida() {
   }) };
   return h;
 }
+
+
+// ---- próximos turnos ----
+const RESERVAS_ENC = ['ID', 'Fecha', 'Hora', 'Lugares', 'Nombre', 'Apellido', 'Email', 'Estado', 'Creada', 'Token'];
+const reserva = (id, fecha, hora, nombre, apellido, email, estado = 'Confirmada', lugares = 1) => [id, fecha, hora, lugares, nombre, apellido, email, estado, '', 'a'.repeat(31) + id.slice(-1).toLowerCase()];
+
+test('turnos pendientes: solo confirmados y desde una hora antes de ahora; acepta texto, apóstrofe y celdas de fecha', () => {
+  const { api } = entorno();
+  const filas = [RESERVAS_ENC,
+    reserva('AAAAAAA1', '2026-10-14', '09:00', 'Ana', 'Paz', 'ana@x.com'),          // ya pasó
+    reserva('AAAAAAA2', '2026-10-14', '18:00', 'Ana', 'Paz', 'ana@x.com'),          // hoy, todavía no
+    reserva('AAAAAAA3', '2026-10-15', '8:00', 'Ana', 'Paz', 'ANA@x.com'),           // hora sin cero, mail en mayúsculas
+    reserva('AAAAAAA4', '2026-10-16', '10:00', 'Ana', 'Paz', 'ana@x.com', 'Cancelada'),
+    reserva('aaaaaaa5', "'2026-10-17", "'19:30", "'Ana", 'Paz', 'ana@x.com'),
+  ];
+  const r = api.reservasPendientes_(filas, '2026-10-14 17:00');
+  assert.deepEqual(Array.from(r, x => [x.id, x.fecha, x.hora, x.email]), [
+    ['AAAAAAA2', '2026-10-14', '18:00', 'ana@x.com'], ['AAAAAAA3', '2026-10-15', '08:00', 'ana@x.com'], ['AAAAAAA5', '2026-10-17', '19:30', 'ana@x.com']]);
+});
+
+test('turnos de un alumno: por email o por nombre y apellido, ordenados, sin los de otros', () => {
+  const { api } = entorno();
+  const reservas = api.reservasPendientes_([RESERVAS_ENC,
+    reserva('BBBBBBB1', '2026-10-20', '18:00', 'Dana', 'Montenegro', 'otro@mail.com'),   // otro mail, mismo nombre
+    reserva('BBBBBBB2', '2026-10-16', '09:00', 'Dani', 'M', 'dana@x.com'),               // su mail
+    reserva('BBBBBBB3', '2026-10-17', '09:00', 'Ana', 'Paz', 'ana@x.com', 'Confirmada', 2),
+  ], '2026-10-14 00:00');
+  const t = api.turnosDelAlumno_(reservas, { nombre: 'Dana Montenegro', email: 'dana@x.com' });
+  assert.deepEqual(JSON.parse(JSON.stringify(t)), [
+    { fecha: '2026-10-16', hora: '09:00', lugares: 1, id: 'BBBBBBB2', token: 'a'.repeat(31) + '2' },
+    { fecha: '2026-10-20', hora: '18:00', lugares: 1, id: 'BBBBBBB1', token: 'a'.repeat(31) + '1' }]);
+  assert.equal(api.turnosDelAlumno_(reservas, { nombre: 'Pedro Gil', email: '' }).length, 0);
+});
+
+test('el dashboard trae los turnos del alumno en cada visita; si la planilla de turnos falla, turnos es null', () => {
+  const alumnos = [['Dana Montenegro', 'dana@x.com', ID_A, CLAVE_A, '']];
+  const filas = [RESERVAS_ENC, reserva('CCCCCCC1', '2099-01-05', '10:00', 'Dana', 'Montenegro', 'dana@x.com')];
+  const turnos = { getSheetByName: n => (n === 'Reservas' ? { getDataRange: () => ({ getValues: () => filas }) } : null) };
+  const conTurnos = entorno({ alumnos, planillas: { [ID_A]: planilla([semana(1, [fila('Sentadilla', 1, 5, 100)])]), [ID_TURNOS]: turnos } });
+  const r = conTurnos.get({ accion: 'progreso', clave: CLAVE_A });
+  assert.equal(r.ok, true);
+  assert.deepEqual(r.turnos.map(t => [t.id, t.fecha, t.hora]), [['CCCCCCC1', '2099-01-05', '10:00']]);
+  const r2 = conTurnos.get({ accion: 'progreso', clave: CLAVE_A });   // respuesta guardada: los turnos igual vienen
+  assert.equal(r2.turnos.length, 1);
+  const sinTurnos = entorno({ alumnos, planillas: { [ID_A]: planilla([semana(1, [fila('Sentadilla', 1, 5, 100)])]) } });
+  assert.equal(sinTurnos.get({ accion: 'progreso', clave: CLAVE_A }).turnos, null);
+});

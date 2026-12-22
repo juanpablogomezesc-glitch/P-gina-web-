@@ -36,6 +36,8 @@ const CARPETAS_NO_ABONAN = ['Alumnos becados', 'Alumnos que no abonan']; // nomb
 const DIAS_MEMBRESIA = 30;
 const SEGUNDOS_PAGOS = 300;          // los pagos y la lista de quienes no abonan se releen cada 5 minutos
 const PLANILLA_JP_ID = '1u6rp_PwKUNYy-yCtVPYxuPjYEC6gEmhYucfauLoBwAE'; // tu planilla "Juan Pablo Gomez": ahí se arma la hoja "Cambio de rutinas"
+const TURNOS_ID = '1RUxHlU5JvFgiEjWQp2R7mUrgduYy5JckE0_xWM5ZNhQ'; // la planilla "Turnos · JP Entrenamiento": de ahí salen los próximos turnos de cada alumno
+const SEGUNDOS_TURNOS = 60;          // las reservas se releen a lo sumo una vez por minuto (un turno recién sacado aparece en el dashboard en menos de un minuto)
 const RUTINA_SEMANAS = 4;            // cada cuántas semanas cambiás la rutina
 const SEMANAS_RUTINA_LEIDAS = 8;     // cuántas pestañas "Semana N" (las más nuevas) se miran por alumno
 const RUTINA_PARECIDA = 0.6;         // dos semanas son "la misma rutina" si comparten al menos este porcentaje de ejercicios (0 a 1)
@@ -363,7 +365,7 @@ function leerAlumnos_(hoja) {
   const ricos = hoja.getRange(2, 3, ultima - 1, 1).getRichTextValues();
   return datos.map((f, i) => {
     const enlace = ricos[i][0] && ricos[i][0].getLinkUrl ? ricos[i][0].getLinkUrl() : null;
-    return { fila: i + 2, nombre: String(f[0]).trim(), planilla: idDePlanilla_(enlace) || idDePlanilla_(f[2]), clave: String(f[3]).trim() };
+    return { fila: i + 2, nombre: String(f[0]).trim(), email: String(f[1]).trim().toLowerCase(), planilla: idDePlanilla_(enlace) || idDePlanilla_(f[2]), clave: String(f[3]).trim() };
   });
 }
 
@@ -397,14 +399,14 @@ function listaAlumnos_() {
   const guardada = memoriaLeer_('alumnos');
   if (guardada) return guardada;
   const hoja = SpreadsheetApp.getActiveSpreadsheet().getSheetByName(HOJA_ALUMNOS);
-  const lista = hoja ? leerAlumnos_(hoja).filter(a => a.clave && a.planilla).map(a => ({ clave: a.clave, nombre: a.nombre, planilla: a.planilla })) : [];
+  const lista = hoja ? leerAlumnos_(hoja).filter(a => a.clave && a.planilla).map(a => ({ clave: a.clave, nombre: a.nombre, email: a.email, planilla: a.planilla })) : [];
   memoriaGuardar_('alumnos', lista, SEGUNDOS_LISTA_ALUMNOS);
   return lista;
 }
 
 function buscarAlumno_(clave) {
   const a = listaAlumnos_().find(x => x.clave === clave);
-  return a ? { nombre: a.nombre, planilla: a.planilla } : null;
+  return a ? { nombre: a.nombre, email: a.email || '', planilla: a.planilla } : null;
 }
 
 // ---------- Carga de alumnos desde la carpeta de Drive ----------
@@ -816,6 +818,58 @@ function membresiaActual_(alumno) {
   return membresiaDe_(alumno.nombre, alumno.planilla, leerPagos_(), idsNoAbonan_(), listaAlumnos_().map(a => a.nombre)); // solo la fecha de vencimiento; null si no abona
 }
 
+// ---------- Próximos turnos (de la planilla de turnos) ----------
+
+/** Texto de una celda de la planilla de turnos: la fecha o la hora pueden venir como texto o como fecha de Google. */
+function textoTurno_(valor, patron) {
+  if (valor instanceof Date) return Utilities.formatDate(valor, 'America/Argentina/Buenos_Aires', patron);
+  return String(valor == null ? '' : valor).replace(/^'/, '').trim();
+}
+
+/**
+ * Turnos confirmados que todavía no pasaron (una clase se sigue mostrando hasta una hora después de empezar), de todos.
+ * filas: la pestaña Reservas entera (con encabezado). limite: 'AAAA-MM-DD HH:mm' de hace una hora.
+ */
+function reservasPendientes_(filas, limite) {
+  return (filas || []).slice(1).map(f => {
+    const fecha = textoTurno_(f[1], 'yyyy-MM-dd');
+    const h = /^(\d{1,2})[:.](\d{2})/.exec(textoTurno_(f[2], 'HH:mm'));
+    return {
+      id: String(f[0]).trim().toUpperCase(), fecha, hora: h ? `${h[1].padStart(2, '0')}:${h[2]}` : '',
+      lugares: Number(f[3]) || 1, nombre: textoTurno_(f[4]), apellido: textoTurno_(f[5]),
+      email: textoTurno_(f[6]).toLowerCase(), estado: String(f[7]).trim(), token: String(f[9]).trim(),
+    };
+  }).filter(r => r.id && r.estado === 'Confirmada' && /^\d{4}-\d{2}-\d{2}$/.test(r.fecha) && r.hora && `${r.fecha} ${r.hora}` >= limite);
+}
+
+/** Los turnos de UN alumno: por su email (columna Email de "Alumnos") o, si reservó con otro mail, por nombre y apellido. */
+function turnosDelAlumno_(reservas, alumno) {
+  const email = String(alumno.email || '').toLowerCase();
+  const nombre = claveAlumno_(alumno.nombre);
+  return reservas
+    .filter(r => (email && r.email === email) || (nombre && claveAlumno_(`${r.nombre} ${r.apellido}`) === nombre))
+    .sort((a, b) => `${a.fecha} ${a.hora}`.localeCompare(`${b.fecha} ${b.hora}`))
+    .slice(0, 10)
+    .map(r => ({ fecha: r.fecha, hora: r.hora, lugares: r.lugares, id: r.id, token: r.token })); // id y token: el link para cancelar ese turno
+}
+
+/** Próximos turnos del alumno, leídos en cada visita (como la membresía). Si la planilla de turnos no se puede leer, no se muestra nada. */
+function turnosDe_(alumno) {
+  try {
+    let reservas = memoriaLeer_('turnos');
+    if (!reservas) {
+      const hoja = SpreadsheetApp.openById(TURNOS_ID).getSheetByName('Reservas');
+      const limite = Utilities.formatDate(new Date(Date.now() - 3600 * 1000), 'America/Argentina/Buenos_Aires', 'yyyy-MM-dd HH:mm');
+      reservas = hoja ? reservasPendientes_(hoja.getDataRange().getValues(), limite) : [];
+      memoriaGuardar_('turnos', reservas, SEGUNDOS_TURNOS);
+    }
+    return turnosDelAlumno_(reservas, alumno);
+  } catch (err) {
+    Logger.log(`No se pudieron leer los turnos: ${err}`);
+    return null;
+  }
+}
+
 function doGet(e) {
   const p = (e && e.parameter) || {};
   if (p.accion !== 'progreso') return respuesta_({ ok: false, error: 'Acción desconocida.' });
@@ -829,7 +883,7 @@ function doGet(e) {
   const guardada = memoriaLeer_('p_' + clave);
   if (guardada && !(p.fresco === '1' && edadEnSegundos_(guardada.actualizado) >= SEGUNDOS_MINIMOS_ENTRE_LECTURAS)) {
     const { paq, ...resto } = guardada;
-    return enviar_(JSON.stringify({ ...resto, membresia: membresiaActual_(alumno), ...desempaquetar_(paq) }));
+    return enviar_(JSON.stringify({ ...resto, membresia: membresiaActual_(alumno), turnos: turnosDe_(alumno), ...desempaquetar_(paq) }));
   }
 
   const llaveHistoria = `h_${clave}_${alumno.planilla}`;
@@ -856,7 +910,7 @@ function doGet(e) {
     membresia: membresiaActual_(alumno),
   };
   memoriaGuardar_('p_' + clave, { ...respuestaAlumno, paq: empaquetar_(series, dias) }, SEGUNDOS_EN_MEMORIA);
-  return enviar_(JSON.stringify({ ...respuestaAlumno, series, dias }));
+  return enviar_(JSON.stringify({ ...respuestaAlumno, turnos: turnosDe_(alumno), series, dias }));
 }
 
 /**

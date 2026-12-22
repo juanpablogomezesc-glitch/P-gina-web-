@@ -248,6 +248,25 @@
    * Estado de la membresía a partir de su fecha de vencimiento ('AAAA-MM-DD') y de hoy. El día del vencimiento todavía vale.
    * → { estado: 'aldia' | 'porvencer' | 'vencida', dias, titulo, detalle } o null si no hay fecha.
    */
+  const DIAS_SEMANA = ['Domingo', 'Lunes', 'Martes', 'Miércoles', 'Jueves', 'Viernes', 'Sábado'];
+  const MESES_LARGOS = ['enero', 'febrero', 'marzo', 'abril', 'mayo', 'junio', 'julio', 'agosto', 'septiembre', 'octubre', 'noviembre', 'diciembre'];
+  /** "Hoy", "Mañana" o "Martes 22 de diciembre" para la fecha de un turno. */
+  function diaDelTurno(fecha, hoy) {
+    if (!fechaValida(fecha)) return '';
+    const d = aFecha(fecha);
+    const dias = fechaValida(hoy) ? Math.round((d - aFecha(hoy)) / DIA_MS) : NaN;
+    if (dias === 0) return 'Hoy';
+    if (dias === 1) return 'Mañana';
+    return `${DIAS_SEMANA[d.getUTCDay()]} ${d.getUTCDate()} de ${MESES_LARGOS[d.getUTCMonth()]}`;
+  }
+  /** Turnos que todavía no pasaron: se muestran hasta una hora después de empezar la clase. ahora = 'AAAA-MM-DD HH:mm'. */
+  function turnosPendientes(turnos, ahora) {
+    const [f, h] = String(ahora || '').split(' ');
+    const m = /^(\d{2}):(\d{2})$/.exec(h || '');
+    const limite = m ? `${f} ${String(Math.max(0, +m[1] - 1)).padStart(2, '0')}:${m[2]}` : '';
+    return (turnos || []).filter(t => `${t.fecha} ${t.hora}` >= limite).sort((a, b) => `${a.fecha} ${a.hora}`.localeCompare(`${b.fecha} ${b.hora}`));
+  }
+
   function estadoMembresia(vence, hoy) {
     if (!fechaValida(vence) || !fechaValida(hoy)) return null;
     const dias = Math.round((aFecha(vence) - aFecha(hoy)) / DIA_MS);
@@ -418,7 +437,11 @@
     // Solo se acepta una fecha de vencimiento real; cualquier otra cosa (o nada) significa que no hay nada que mostrar.
     const vence = x.membresia && typeof x.membresia === 'object' && fechaValida(x.membresia.vence) ? x.membresia.vence : null;
     const membresia = vence ? { vence } : null;
-    return { nombre, series, categorias, asistencia, objetivos, dias, actualizado, rutina, rutinaSemana, membresia };
+    // Turnos: solo fecha, hora, lugares y el código del link para cancelar (con formato exacto). null = no se pudieron leer.
+    const turnos = Array.isArray(x.turnos) ? x.turnos.slice(0, 10).map(t => t && fechaValida(t.fecha) && /^([01]\d|2[0-3]):[0-5]\d$/.test(t.hora) &&
+      Number.isInteger(t.lugares) && t.lugares >= 1 && t.lugares <= 20 && /^[A-Z0-9]{8}$/.test(t.id) && /^[a-f0-9]{32}$/.test(t.token)
+      ? { fecha: t.fecha, hora: t.hora, lugares: t.lugares, id: t.id, token: t.token } : null).filter(Boolean) : null;
+    return { nombre, series, categorias, asistencia, objetivos, dias, actualizado, rutina, rutinaSemana, membresia, turnos };
   }
 
   return {
@@ -430,6 +453,6 @@
     // días entrenados, semanas y racha
     lunes, diasEntrenados, diasPorMes, diasPorSemana, semanasCompletas, semanasEntrenadas, minimoSemana, rachaSemanas, analizarDias,
     // textos y validación
-    mensajeMotivacional, haceCuanto, limpiarRespuesta, estadoMembresia,
+    mensajeMotivacional, haceCuanto, limpiarRespuesta, estadoMembresia, diaDelTurno, turnosPendientes,
   };
 });

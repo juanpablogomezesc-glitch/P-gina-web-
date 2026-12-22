@@ -139,3 +139,19 @@
 .progreso .pr-membresia.vencida .mem-titulo { color: #ff6b6b; }
 .progreso .pr-membresia.vencida .mem-detalle { color: var(--texto); }
 @media (max-width: 480px) { .progreso .pr-membresia.vencida .pastilla { width: 100%; } }
+
+/* Próximos turnos: día y hora de cada clase reservada, con su link para cancelar */
+.progreso .pr-turnos { margin: 0 0 14px; padding: 14px 18px; border-radius: 12px; border: 1px solid var(--borde); background: var(--tarjeta); }
+.progreso .pr-turnos[hidden] { display: none; }
+.progreso .pr-turnos h2 { margin: 0 0 8px; font-size: 1.05rem; }
+.progreso .pr-turnos ul { list-style: none; margin: 0; padding: 0; }
+.progreso .pr-turnos li { display: flex; align-items: center; justify-content: space-between; gap: 12px; padding: 10px 0; border-top: 1px solid var(--borde); }
+.progreso .pr-turnos li:first-child { border-top: 0; padding-top: 2px; }
+.progreso .pr-turnos .tur-texto { display: flex; flex-direction: column; gap: 2px; }
+.progreso .pr-turnos .tur-dia { font: 600 1rem var(--fuente-titulos); text-transform: uppercase; letter-spacing: .04em; }
+.progreso .pr-turnos .tur-dia.hoy { color: var(--acento); }
+.progreso .pr-turnos .tur-hora { color: var(--suave); font-size: .95rem; }
+.progreso .pr-turnos .tur-cancelar { color: var(--suave); font-size: .85rem; text-decoration: underline; white-space: nowrap; padding: 8px 0 8px 8px; }
+.progreso .pr-turnos .tur-cancelar:hover { color: var(--texto); }
+.progreso .pr-turnos .tur-vacio { color: var(--suave); }
+.progreso .pr-turnos .tur-vacio a { color: var(--acento); }
