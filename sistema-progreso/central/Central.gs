@@ -947,3 +947,13 @@ function medirTiempos(entrada) {
   Logger.log(lineas.join('\n'));
   return lineas;
 }
+
+/** Para vos: muestra (Ver > Registros de ejecución) los próximos turnos que vería en el dashboard el alumno que pongas acá. */
+function probarTurnos(nombre) {
+  const quien = claveAlumno_(nombre || 'Juan Pablo Gomez');
+  const a = listaAlumnos_().find(x => claveAlumno_(x.nombre) === quien);
+  if (!a) { Logger.log('No encontré a "' + (nombre || 'Juan Pablo Gomez') + '" en la pestaña Alumnos (con clave y planilla).'); return null; }
+  const t = turnosDe_(a);
+  Logger.log(t === null ? 'No se pudo leer la planilla de turnos (mirá el error arriba).' : `${a.nombre} (${a.email || 'sin email'}): ${t.length} turno(s) → ` + t.map(x => `${x.fecha} ${x.hora}`).join(' · '));
+  return t;
+}
