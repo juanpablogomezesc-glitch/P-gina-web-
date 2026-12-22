@@ -416,27 +416,37 @@ function probarCalendario() {
 
 /* ───────────────────────── Mails ───────────────────────── */
 
+/** Botón para mails: lleno (naranja) o con borde. Gmail respeta estos estilos escritos en la misma etiqueta. */
+function botonMail_(url, texto, lleno) {
+  const estilo = lleno
+    ? 'background:#ff6b1a;color:#ffffff;border:2px solid #ff6b1a'
+    : 'background:#ffffff;color:#ff6b1a;border:2px solid #ff6b1a';
+  return `<a href="${url}" style="display:inline-block;${estilo};padding:10px 18px;margin:0 8px 8px 0;` +
+    `border-radius:6px;text-decoration:none;font-weight:bold;font-family:Arial,sans-serif">${texto}</a>`;
+}
+
 function enviarConfirmacion_(r, cfg) {
   const enlace = cfg.urlPagina ? `${cfg.urlPagina}?cancelar=${r.id}&t=${r.token}` : '';
-  const cancelar = enlace
-    ? `<p>Si no podés ir, cancelá desde este enlace (hasta ${textoHoras_(cfg.horasCancelar)} antes):<br>` +
-      `<a href="${enlace}" style="color:#ff6b1a">Cancelar mi turno</a></p>`
+  const botonera = cfg.urlPagina
+    ? `<p style="margin:18px 0 4px">` + botonMail_(cfg.urlPagina, 'Sacar otro turno', true) + botonMail_(enlace, 'Cancelar este turno', false) + `</p>` +
+      `<p style="color:#888;font-size:12px">Podés cancelar hasta ${textoHoras_(cfg.horasCancelar)} antes de la clase.</p>`
     : `<p>Si no podés ir, respondé este mail hasta ${textoHoras_(cfg.horasCancelar)} antes de la clase.</p>`;
   return enviar_(cfg, r.email, `Turno confirmado: ${etiquetaFecha_(r.fecha)} · ${r.hora}`,
     `<p>¡Hola ${escapar_(r.nombre)}!</p>` +
     `<p>Tu turno quedó confirmado:</p>` +
     `<p style="font-size:18px"><strong>${etiquetaFecha_(r.fecha)} · ${r.hora}</strong><br>${textoLugares_(r.lugares)}</p>` +
     agregarAlCalendario_(r, cfg) +
-    cancelar +
+    botonera +
     `<p>¡Te espero!<br>${escapar_(cfg.nombre)}</p>` +
     `<p style="color:#888;font-size:12px">Código de reserva: ${r.id}</p>`);
 }
 
-function enviarCancelacion_(r, cfg) {
+function enviarCancelacion_(r, cfg, porEntrenador) {
   enviar_(cfg, r.email, `Turno cancelado: ${etiquetaFecha_(r.fecha)} · ${r.hora}`,
     `<p>Hola ${escapar_(r.nombre)}:</p>` +
     `<p>Cancelamos tu turno del <strong>${etiquetaFecha_(r.fecha)} a las ${r.hora}</strong>.</p>` +
-    (cfg.urlPagina ? `<p>Cuando quieras, reservá otro en <a href="${cfg.urlPagina}" style="color:#ff6b1a">la página de turnos</a>.</p>` : '') +
+    (porEntrenador ? '<p>Lo canceló tu entrenador. Si creés que es un error, respondé este mail.</p>' : '') +
+    (cfg.urlPagina ? `<p style="margin:18px 0 4px">` + botonMail_(cfg.urlPagina, 'Sacar otro turno', true) + `</p>` : '') +
     `<p>${escapar_(cfg.nombre)}</p>`);
 }
 
