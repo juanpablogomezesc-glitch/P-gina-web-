@@ -842,12 +842,22 @@ function reservasPendientes_(filas, limite) {
   }).filter(r => r.id && r.estado === 'Confirmada' && /^\d{4}-\d{2}-\d{2}$/.test(r.fecha) && r.hora && `${r.fecha} ${r.hora}` >= limite);
 }
 
-/** Los turnos de UN alumno: por su email (columna Email de "Alumnos") o, si reservó con otro mail, por nombre y apellido. */
-function turnosDelAlumno_(reservas, alumno) {
+/** Mismo nombre y apellido: coincide la primera palabra del nombre y la última del apellido ("Juan Gomez" = "Juan Pablo Gomez"). */
+function mismaPersona_(nombreReserva, apellidoReserva, nombreAlumno) {
+  const r = claveAlumno_(`${nombreReserva} ${apellidoReserva}`).split(' ').filter(Boolean);
+  const a = claveAlumno_(nombreAlumno).split(' ').filter(Boolean);
+  return r.length >= 2 && a.length >= 2 && r[0] === a[0] && r[r.length - 1] === a[a.length - 1];
+}
+
+/**
+ * Los turnos de UN alumno: por su email (columna Email de "Alumnos") o por nombre y apellido (si reservó con otro mail).
+ * Los turnos que sacaste vos para otros llevan TU mail: esos se reconocen solo por el nombre, nunca por el mail.
+ */
+function turnosDelAlumno_(reservas, alumno, emailEntrenador) {
   const email = String(alumno.email || '').toLowerCase();
-  const nombre = claveAlumno_(alumno.nombre);
+  const entrenador = String(emailEntrenador || '').toLowerCase();
   return reservas
-    .filter(r => (email && r.email === email) || (nombre && claveAlumno_(`${r.nombre} ${r.apellido}`) === nombre))
+    .filter(r => mismaPersona_(r.nombre, r.apellido, alumno.nombre) || (email && r.email === email && r.email !== entrenador))
     .sort((a, b) => `${a.fecha} ${a.hora}`.localeCompare(`${b.fecha} ${b.hora}`))
     .slice(0, 10)
     .map(r => ({ fecha: r.fecha, hora: r.hora, lugares: r.lugares, id: r.id, token: r.token })); // id y token: el link para cancelar ese turno
@@ -863,7 +873,9 @@ function turnosDe_(alumno) {
       reservas = hoja ? reservasPendientes_(hoja.getDataRange().getValues(), limite) : [];
       memoriaGuardar_('turnos', reservas, SEGUNDOS_TURNOS);
     }
-    return turnosDelAlumno_(reservas, alumno);
+    let entrenador = '';
+    try { entrenador = Session.getEffectiveUser().getEmail(); } catch (err) { entrenador = ''; }
+    return turnosDelAlumno_(reservas, alumno, entrenador);
   } catch (err) {
     Logger.log(`No se pudieron leer los turnos: ${err}`);
     return null;

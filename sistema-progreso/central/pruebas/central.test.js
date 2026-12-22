@@ -1007,3 +1007,16 @@ test('el dashboard trae los turnos del alumno en cada visita; si la planilla de 
   const sinTurnos = entorno({ alumnos, planillas: { [ID_A]: planilla([semana(1, [fila('Sentadilla', 1, 5, 100)])]) } });
   assert.equal(sinTurnos.get({ accion: 'progreso', clave: CLAVE_A }).turnos, null);
 });
+
+test('turnos que sacó el entrenador con su mail: solo cuentan por nombre; "Juan Gomez" es "Juan Pablo Gomez"', () => {
+  const { api } = entorno();
+  const JP = 'jp@x.com';
+  const reservas = api.reservasPendientes_([RESERVAS_ENC,
+    reserva('DDDDDDD1', '2026-10-20', '18:00', 'Nicolas', 'Fischer', JP),        // lo sacó el entrenador para otro
+    reserva('DDDDDDD2', '2026-10-21', '14:00', 'Juan', 'Gomez', JP),             // el entrenador para sí mismo
+    reserva('DDDDDDD3', '2026-10-22', '09:00', 'Nicolás', 'Fischer', 'nico@x.com'),
+  ], '2026-10-14 00:00');
+  assert.deepEqual(api.turnosDelAlumno_(reservas, { nombre: 'Juan Pablo Gomez', email: JP }, JP).map(t => t.id), ['DDDDDDD2']);
+  assert.deepEqual(api.turnosDelAlumno_(reservas, { nombre: 'Nicolás Fischer', email: 'nico@x.com' }, JP).map(t => t.id), ['DDDDDDD1', 'DDDDDDD3']);
+  assert.deepEqual(api.turnosDelAlumno_(reservas, { nombre: 'Juan Pablo Piccardo', email: 'jpp@x.com' }, JP).map(t => t.id), []);
+});
